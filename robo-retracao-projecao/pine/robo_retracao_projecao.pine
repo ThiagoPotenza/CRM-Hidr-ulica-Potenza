@@ -89,11 +89,11 @@ if not na(head) and not triggered and not na(confBar) and bar_index > confBar
         triggered := true
         triggerBar := bar_index
 
-// Níveis
+// Níveis (0% na cabeça, 100% no ombro — padrão do gráfico)
 retr0   = head
-retr382 = shoulder + (head - shoulder) * 0.382
-retr50  = shoulder + (head - shoulder) * 0.5
-retr618 = shoulder + (head - shoulder) * 0.618
+retr382 = head + (shoulder - head) * 0.382
+retr50  = head + (shoulder - head) * 0.5
+retr618 = head + (shoulder - head) * 0.618
 retr100 = shoulder
 
 proj618 = na

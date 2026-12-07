@@ -30,8 +30,8 @@ export function analyzeMarket(candles, options = {}) {
   const focus = active || pending
 
   if (focus) {
-    // Retração do impulso ombro → cabeça
-    retracements = retracementLevels(focus.shoulder.price, focus.head.price)
+    // Retração no padrão do gráfico: 0% na cabeça, 100% no ombro
+    retracements = retracementLevels(focus.head.price, focus.shoulder.price)
 
     if (focus.triggered) {
       projections = projectionTargets(

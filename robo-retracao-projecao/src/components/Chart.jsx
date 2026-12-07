@@ -60,7 +60,7 @@ export default function Chart({ candles, analysis, symbol }) {
 }
 
 function drawChart(ctx, width, height, candles, analysis, symbol) {
-  const pad = { top: 28, right: 88, bottom: 28, left: 16 }
+  const pad = { top: 28, right: 168, bottom: 28, left: 16 }
   const plotW = width - pad.left - pad.right
   const plotH = height - pad.top - pad.bottom
 

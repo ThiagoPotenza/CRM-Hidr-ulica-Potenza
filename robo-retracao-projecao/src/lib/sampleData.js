@@ -10,7 +10,7 @@ export function buildBearishPivotDemo() {
   let t = start
   let price = 140
 
-  // Tendência de alta até o ombro (~149)
+  // Tendência de alta até o ombro (~149+)
   for (let i = 0; i < 18; i += 1) {
     const open = price
     const close = price + 0.55 + (i % 3 === 0 ? 0.4 : 0)
@@ -21,9 +21,9 @@ export function buildBearishPivotDemo() {
     t += day
   }
 
-  const shoulder = price // ~149-ish
+  const shoulder = price
 
-  // Queda até a cabeça do pivô (~129.8)
+  // Queda até a cabeça do pivô
   for (let i = 0; i < 10; i += 1) {
     const open = price
     const close = price - 1.7
@@ -56,7 +56,6 @@ export function buildBearishPivotDemo() {
   const alvo1 = head - 0.618 * range
   const alvo2 = head - 1.0 * range
 
-  // Segue até o 1º alvo
   while (price > alvo1 + 0.4) {
     const open = price
     const close = price - 1.2
@@ -68,9 +67,8 @@ export function buildBearishPivotDemo() {
   // Sombra no 1º alvo (pullback visual)
   bars.push(candle(t, price, price + 0.5, alvo1 - 0.15, price + 0.35))
   t += day
-  price = price + 0.35
+  price += 0.35
 
-  // Continua em direção ao 2º alvo
   for (let i = 0; i < 4; i += 1) {
     const open = price
     const close = Math.max(alvo2 + 0.8, price - 1.0)
@@ -141,64 +139,90 @@ export function buildBullishPivotDemo() {
   return bars
 }
 
-/** Mini day-trade style (DOL/IND demo). */
+/**
+ * Day-trade demo (DOL/IND) com pivô de baixa claro em 5m.
+ * seed=1 → DOL (~5720), seed=2 → IND (~128400)
+ */
 export function buildIntradayDemo(seed = 1) {
   const start = Date.UTC(2025, 11, 5, 12, 0)
   const step = 5 * 60 * 1000
+  const base = seed === 1 ? 5720 : 128_400
+  const unit = seed === 1 ? 1.2 : 35
   const bars = []
   let t = start
-  let price = seed === 1 ? 5720 : 128_400
-  const scale = seed === 1 ? 1 : 40
+  let price = base
 
-  // Impulso de baixa
-  for (let i = 0; i < 20; i += 1) {
+  // Subida até o ombro
+  for (let i = 0; i < 12; i += 1) {
     const open = price
-    const close = price + (i < 8 ? 2.2 : -3.1) * scale * 0.15
-    const high = Math.max(open, close) + 0.6 * scale * 0.1
-    const low = Math.min(open, close) - 0.5 * scale * 0.1
-    bars.push(candle(t, open, high, low, close))
+    const close = price + unit * (0.7 + (i % 2) * 0.25)
+    bars.push(candle(t, open, close + unit * 0.15, open - unit * 0.1, close))
     price = close
     t += step
   }
+  // reforça o swing high (ombro)
+  bars[bars.length - 2].high = price + unit * 0.4
+  bars[bars.length - 2].close = price
+  const shoulder = bars[bars.length - 2].high
 
-  const shoulder = Math.max(...bars.slice(-12).map((b) => b.high))
-
+  // Queda até a cabeça
   for (let i = 0; i < 8; i += 1) {
     const open = price
-    const close = price - 2.8 * scale * 0.12
-    bars.push(candle(t, open, open + 0.3 * scale * 0.1, close - 0.4 * scale * 0.1, close))
+    const close = price - unit * 1.15
+    bars.push(candle(t, open, open + unit * 0.1, close - unit * 0.2, close))
     price = close
     t += step
   }
+  bars[bars.length - 2].low = price - unit * 0.35
+  const head = bars[bars.length - 2].low
+  bars[bars.length - 1].low = Math.min(bars[bars.length - 1].low, head + unit * 0.2)
 
-  const head = price
-
+  // Lower high (confirmação)
   for (let i = 0; i < 5; i += 1) {
     const open = price
-    const close = price + 1.4 * scale * 0.12
-    bars.push(candle(t, open, close + 0.25 * scale * 0.1, open - 0.2 * scale * 0.1, close))
+    const close = price + unit * 0.55
+    bars.push(candle(t, open, close + unit * 0.12, open - unit * 0.08, close))
     price = close
     t += step
   }
+  // garante lower high < shoulder
+  const confHigh = Math.min(price + unit * 0.1, shoulder - unit * 0.5)
+  bars[bars.length - 2].high = confHigh
+  bars[bars.length - 2].close = Math.min(bars[bars.length - 2].close, confHigh - unit * 0.05)
 
-  for (let i = 0; i < 10; i += 1) {
+  // Rompimento da cabeça
+  for (let i = 0; i < 4; i += 1) {
     const open = price
-    const close = price - 2.0 * scale * 0.12
-    bars.push(candle(t, open, open + 0.2 * scale * 0.1, close - 0.3 * scale * 0.1, close))
+    const close = price - unit * 0.95
+    bars.push(candle(t, open, open + unit * 0.08, close - unit * 0.15, close))
     price = close
     t += step
   }
 
-  // força ombro realista no array (garante swing)
-  if (bars.length > 18) {
-    bars[10] = {
-      ...bars[10],
-      high: shoulder,
-      close: Math.min(bars[10].close, shoulder - 0.5),
-    }
+  const range = shoulder - head
+  const alvo1 = head - 0.618 * range
+  const alvo2 = head - 1.0 * range
+
+  while (price > alvo1 + unit * 0.2) {
+    const open = price
+    const close = price - unit * 0.85
+    bars.push(candle(t, open, open + unit * 0.06, close - unit * 0.1, close))
+    price = close
+    t += step
   }
 
-  void head
+  bars.push(candle(t, price, price + unit * 0.3, alvo1 - unit * 0.08, price + unit * 0.2))
+  t += step
+  price += unit * 0.2
+
+  for (let i = 0; i < 3; i += 1) {
+    const open = price
+    const close = Math.max(alvo2 + unit * 0.3, price - unit * 0.7)
+    bars.push(candle(t, open, open + unit * 0.08, close - unit * 0.1, close))
+    price = close
+    t += step
+  }
+
   return bars
 }
 
