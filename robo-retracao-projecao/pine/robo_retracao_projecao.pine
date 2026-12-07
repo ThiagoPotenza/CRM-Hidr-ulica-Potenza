@@ -1,0 +1,150 @@
+//@version=5
+indicator("Robô Retração & Projeção", overlay=true, max_lines_count=50, max_labels_count=50)
+
+// === Inputs ===
+leftBars  = input.int(3, "Barras à esquerda", minval=1, maxval=20)
+rightBars = input.int(3, "Barras à direita", minval=1, maxval=20)
+showRetr  = input.bool(true, "Mostrar retração")
+showProj  = input.bool(true, "Mostrar projeção")
+showMarks = input.bool(true, "Marcar ombro/cabeça")
+
+col0   = input.color(color.new(#2f9e74, 0), "0%")
+col382 = input.color(color.new(#8a94a6, 0), "38.2%")
+col50  = input.color(color.new(#c4a35a, 0), "50%")
+col618 = input.color(color.new(#d4a017, 0), "61.8%")
+col100 = input.color(color.new(#c45c7a, 0), "100%")
+colA1  = input.color(color.new(#e07a5f, 0), "Alvo 1")
+colA2  = input.color(color.new(#c44536, 0), "Alvo 2")
+colA3  = input.color(color.new(#8b2f2f, 0), "Alvo 3")
+
+// === Swings ===
+ph = ta.pivothigh(high, leftBars, rightBars)
+pl = ta.pivotlow(low, leftBars, rightBars)
+
+var float s1Price = na
+var int   s1Index = na
+var bool  s1IsHigh = na
+var float s2Price = na
+var int   s2Index = na
+var bool  s2IsHigh = na
+var float s3Price = na
+var int   s3Index = na
+var bool  s3IsHigh = na
+
+pushSwing(float price, int idx, bool isHigh) =>
+    s1Price := s2Price
+    s1Index := s2Index
+    s1IsHigh := s2IsHigh
+    s2Price := s3Price
+    s2Index := s3Index
+    s2IsHigh := s3IsHigh
+    s3Price := price
+    s3Index := idx
+    s3IsHigh := isHigh
+
+if not na(ph)
+    pushSwing(ph, bar_index[rightBars], true)
+
+if not na(pl)
+    pushSwing(pl, bar_index[rightBars], false)
+
+// Estruturas
+bearPivot = not na(s1Price) and s1IsHigh and not s2IsHigh and s3IsHigh and s3Price <= s1Price
+bullPivot = not na(s1Price) and not s1IsHigh and s2IsHigh and not s3IsHigh and s3Price >= s1Price
+
+var string direction = na
+var float shoulder = na
+var float head = na
+var float impulse = na
+var int headBar = na
+var int confBar = na
+var bool triggered = false
+var int triggerBar = na
+
+if bearPivot and (na(headBar) or s2Index != headBar or direction != "bearish")
+    direction := "bearish"
+    shoulder := s1Price
+    head := s2Price
+    impulse := s1Price - s2Price
+    headBar := s2Index
+    confBar := s3Index
+    triggered := false
+    triggerBar := na
+
+if bullPivot and (na(headBar) or s2Index != headBar or direction != "bullish")
+    direction := "bullish"
+    shoulder := s1Price
+    head := s2Price
+    impulse := s2Price - s1Price
+    headBar := s2Index
+    confBar := s3Index
+    triggered := false
+    triggerBar := na
+
+if not na(head) and not triggered and not na(confBar) and bar_index > confBar
+    if direction == "bearish" and close < head
+        triggered := true
+        triggerBar := bar_index
+    if direction == "bullish" and close > head
+        triggered := true
+        triggerBar := bar_index
+
+// Níveis (0% na cabeça, 100% no ombro — padrão do gráfico)
+retr0   = head
+retr382 = head + (shoulder - head) * 0.382
+retr50  = head + (shoulder - head) * 0.5
+retr618 = head + (shoulder - head) * 0.618
+retr100 = shoulder
+
+proj618 = na
+proj100 = na
+proj161 = na
+if triggered and not na(impulse)
+    sign = direction == "bearish" ? -1.0 : 1.0
+    proj618 := head + sign * impulse * 0.618
+    proj100 := head + sign * impulse * 1.0
+    proj161 := head + sign * impulse * 1.618
+
+// Desenho (recria no último bar)
+var line[] lines = array.new_line()
+var label[] labels = array.new_label()
+
+clearDrawings() =>
+    if array.size(lines) > 0
+        for i = 0 to array.size(lines) - 1
+            line.delete(array.get(lines, i))
+        array.clear(lines)
+    if array.size(labels) > 0
+        for i = 0 to array.size(labels) - 1
+            label.delete(array.get(labels, i))
+        array.clear(labels)
+
+drawLevel(float price, string txt, color col, bool dashed) =>
+    if not na(price)
+        sty = dashed ? line.style_dashed : line.style_solid
+        ln = line.new(bar_index - 40, price, bar_index + 5, price, extend=extend.right, color=col, style=sty, width=1)
+        lb = label.new(bar_index + 5, price, txt + "  " + str.tostring(price, format.mintick), style=label.style_label_left, color=color.new(col, 70), textcolor=col, size=size.small)
+        array.push(lines, ln)
+        array.push(labels, lb)
+
+if barstate.islast and not na(head)
+    clearDrawings()
+    if showRetr
+        drawLevel(retr0, "0%", col0, false)
+        drawLevel(retr382, "38.2%", col382, false)
+        drawLevel(retr50, "50%", col50, false)
+        drawLevel(retr618, "61.8%", col618, false)
+        drawLevel(retr100, "100%", col100, false)
+    if showProj and triggered
+        drawLevel(proj618, "Alvo 1 · 61.8%", colA1, true)
+        drawLevel(proj100, "Alvo 2 · 100%", colA2, true)
+        drawLevel(proj161, "Alvo 3 · 161.8%", colA3, true)
+    if showMarks
+        label.new(headBar, head, "C", style=label.style_label_center, color=color.new(col0, 20), textcolor=color.white, size=size.tiny)
+        label.new(confBar, direction == "bearish" ? high[bar_index - confBar] : low[bar_index - confBar], "R", style=label.style_label_center, color=color.new(col50, 20), textcolor=color.white, size=size.tiny)
+
+plotshape(triggered and triggerBar == bar_index and direction == "bearish", title="Pivô baixa", style=shape.triangledown, location=location.abovebar, color=color.red, size=size.small, text="BAIXA")
+plotshape(triggered and triggerBar == bar_index and direction == "bullish", title="Pivô alta", style=shape.triangleup, location=location.belowbar, color=color.green, size=size.small, text="ALTA")
+
+alertcondition(triggered and triggerBar == bar_index and direction == "bearish", "Pivô de baixa acionado", "Pivô de baixa acionado — projetar alvos")
+alertcondition(triggered and triggerBar == bar_index and direction == "bullish", "Pivô de alta acionado", "Pivô de alta acionado — projetar alvos")
