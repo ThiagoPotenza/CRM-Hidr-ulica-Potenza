@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from src.desk import advise_open_position  # noqa: E402
 from src.market import fetch_spot_usd, fetch_yahoo_ohlc  # noqa: E402
 from src.signals import scan_signals  # noqa: E402
 
@@ -98,6 +99,19 @@ def run(args: argparse.Namespace) -> int:
             }
         )
 
+    desk = None
+    if args.side:
+        desk = advise_open_position(snap, side=args.side, be=args.be)
+        report["desk"] = {
+            "open_side": args.side,
+            "be": args.be,
+            "color": desk.color,
+            "action": desk.action,
+            "detail": desk.detail,
+            "aligned": desk.aligned,
+            "pnl_points": desk.pnl_points,
+        }
+
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return 0
@@ -124,6 +138,13 @@ def run(args: argparse.Namespace) -> int:
                 print(f"  {k:>6}: {_fmt(snap.projection.levels[k])}")
     # Cores da mesa: vermelho=vende, verde=compra, branco=encerra
     print("Cores mesa: VERMELHO=vende | VERDE=compra | BRANCO=encerra")
+    if desk is not None:
+        print("--- Ordem Nébula (2MVA Renko manda) ---")
+        print(f"  Posição aberta: {args.side.upper()}  BE={args.be}")
+        if desk.pnl_points is not None:
+            print(f"  PnL pts (approx): {_fmt(desk.pnl_points)}")
+        print(f"  COR={desk.color}  action={desk.action}")
+        print(f"  {desk.detail}")
     if not snap.signals:
         print("Sinais: nenhum (fora da zona ou 2MVA desalinhado) → BRANCO (sem nova entrada)")
     else:
@@ -138,7 +159,7 @@ def run(args: argparse.Namespace) -> int:
             for key in ("alvo_1", "alvo_2", "alvo_3"):
                 if key in s.extras:
                     print(f"    {key}: {_fmt(float(s.extras[key]))}")
-            print("    saída/encerra → BRANCO quando alvo batido ou stop Renko")
+            print("    saída/encerra → BRANCO quando alvo batido, stop Renko ou 2MVA contra")
     return 0
 
 
@@ -160,6 +181,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--pivot-left", type=int, default=2)
     p.add_argument("--pivot-right", type=int, default=2)
     p.add_argument("--no-mva-filter", action="store_true")
+    p.add_argument(
+        "--side",
+        choices=("long", "short"),
+        help="posição aberta na mesa — 2MVA Renko decide hold ou BRANCO",
+    )
+    p.add_argument(
+        "--be",
+        type=float,
+        default=None,
+        help="preço médio / break-even da posição aberta",
+    )
     p.add_argument("--json", action="store_true")
     return p
 

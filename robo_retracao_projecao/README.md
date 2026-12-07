@@ -26,6 +26,8 @@ A foto de referência (NVDA / DOL / IND em 5m) mostra o desenho visual; neste ro
 ```bash
 cd robo_retracao_projecao
 python3 -m src.cli --symbol BTC-USD --brick 150 --interval 5m --range 5d
+# Posição aberta: 2MVA Renko manda (pode BRANCO no loss e reentrar)
+python3 -m src.cli --symbol BTC-USD --brick 150 --side short --be 45720
 python3 -m src.cli --symbol BTC-USD --brick 150 --json
 ```
 
