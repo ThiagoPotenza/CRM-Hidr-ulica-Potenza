@@ -36,6 +36,14 @@ cd robo_retracao_projecao
 python3 -m unittest discover -s tests -v
 ```
 
+## Cores da mesa (acompanhamento)
+
+| Cor | Ação |
+|-----|------|
+| **Vermelho** | Vende (short) |
+| **Verde** | Compra (long) |
+| **Branco** | Encerra operação |
+
 ## Mesa BTC / recuperar loss
 
 O robô **não envia ordens**. Ele imprime zona de entrada, alvos e estado do 2MVA para o Nébula operar a mesa (incluindo decisão de flat da posição aberta e reentrada em Renko).

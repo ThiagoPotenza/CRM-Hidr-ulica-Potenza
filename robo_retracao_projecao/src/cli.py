@@ -122,18 +122,23 @@ def run(args: argparse.Namespace) -> int:
         for k in ("0.618", "1.0", "1.272", "1.618"):
             if k in snap.projection.levels:
                 print(f"  {k:>6}: {_fmt(snap.projection.levels[k])}")
+    # Cores da mesa: vermelho=vende, verde=compra, branco=encerra
+    print("Cores mesa: VERMELHO=vende | VERDE=compra | BRANCO=encerra")
     if not snap.signals:
-        print("Sinais: nenhum (fora da zona ou 2MVA desalinhado)")
+        print("Sinais: nenhum (fora da zona ou 2MVA desalinhado) → BRANCO (sem nova entrada)")
     else:
         print("Sinais:")
         for s in snap.signals:
+            cor = "VERDE" if s.side == "long" else "VERMELHO"
             print(
-                f"  [{s.side.upper()}] {s.reason}  zona={_fmt(s.entry_zone[0])}–{_fmt(s.entry_zone[1])}  "
+                f"  [{cor}/{s.side.upper()}] {s.reason}  "
+                f"zona={_fmt(s.entry_zone[0])}–{_fmt(s.entry_zone[1])}  "
                 f"mva={s.mva_state.value}"
             )
             for key in ("alvo_1", "alvo_2", "alvo_3"):
                 if key in s.extras:
                     print(f"    {key}: {_fmt(float(s.extras[key]))}")
+            print("    saída/encerra → BRANCO quando alvo batido ou stop Renko")
     return 0
 
 
