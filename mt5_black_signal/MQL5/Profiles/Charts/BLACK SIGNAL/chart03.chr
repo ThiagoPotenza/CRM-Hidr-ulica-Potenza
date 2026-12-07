@@ -50,8 +50,8 @@ expertmode=0
 fixed_height=-1
 </indicator>
 <indicator>
-name=BLACK_SIGNAL_MT5
-path=
+name=Custom Indicator
+path=Indicators\BLACK_SIGNAL_MT5.ex5
 apply=0
 show_data=1
 scale_inherit=0

@@ -5,55 +5,72 @@
 
 .DESCRIPTION
   Copia o indicador e o perfil de gráficos (CADJPY, NZDJPY, AUDCAD em M1)
-  para a pasta de dados do terminal. Feche o MT5 antes de rodar.
+  para a pasta de DADOS do terminal (%APPDATA%\MetaQuotes\Terminal\<id>).
+  Feche o MT5 antes de rodar.
+
+  Nao usa a pasta de instalacao em Program Files: instalacoes normais leem
+  AppData, salvo se o terminal foi iniciado com /portable.
 #>
 
 $ErrorActionPreference = "Stop"
 $PackageRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SourceMql5 = Join-Path $PackageRoot "MQL5"
 
+function Get-HintText {
+    param([string]$Raw)
+    if ([string]::IsNullOrWhiteSpace($Raw)) { return "" }
+    $clean = ($Raw -replace "\s+", " ").Trim()
+    if ($clean.Length -gt 160) { return $clean.Substring(0, 160) }
+    return $clean
+}
+
 function Get-TerminalCandidates {
+    # Apenas pastas de dados reais do MT5 (AppData). origin.txt aponta para o .exe
+    # da instalacao (ex.: Clear), permitindo escolher o terminal certo.
     $found = @()
     $appData = Join-Path $env:APPDATA "MetaQuotes\Terminal"
-    if (Test-Path $appData) {
-        Get-ChildItem $appData -Directory | ForEach-Object {
-            $mql5 = Join-Path $_.FullName "MQL5"
-            if (Test-Path $mql5) {
-                $label = $_.Name
-                $origin = Join-Path $_.FullName "origin.txt"
-                $common = Join-Path $_.FullName "common.ini"
-                $hint = ""
-                if (Test-Path $origin) { $hint = (Get-Content $origin -Raw -ErrorAction SilentlyContinue) }
-                elseif (Test-Path $common) { $hint = (Get-Content $common -Raw -ErrorAction SilentlyContinue) }
-                $found += [PSCustomObject]@{
-                    Path  = $_.FullName
-                    Label = $label
-                    Hint  = ($hint -replace "\s+", " ").Trim().Substring(0, [Math]::Min(120, (($hint -replace "\s+", " ").Trim().Length)))
-                }
-            }
+    if (-not (Test-Path $appData)) { return $found }
+
+    Get-ChildItem $appData -Directory | ForEach-Object {
+        $mql5 = Join-Path $_.FullName "MQL5"
+        if (-not (Test-Path $mql5)) { return }
+
+        $originPath = Join-Path $_.FullName "origin.txt"
+        $commonPath = Join-Path $_.FullName "common.ini"
+        $origin = ""
+        $hint = ""
+        if (Test-Path $originPath) {
+            $origin = (Get-Content $originPath -Raw -ErrorAction SilentlyContinue)
+            $hint = Get-HintText $origin
+        }
+        elseif (Test-Path $commonPath) {
+            $hint = Get-HintText (Get-Content $commonPath -Raw -ErrorAction SilentlyContinue)
+        }
+
+        $isClear = $false
+        if ($origin -match '(?i)clear|xpinvestimentos|xpi') { $isClear = $true }
+        if ($hint -match '(?i)clear|xpinvestimentos|xpi') { $isClear = $true }
+
+        $found += [PSCustomObject]@{
+            Path    = $_.FullName
+            Label   = $_.Name
+            Hint    = $hint
+            Origin  = $origin.Trim()
+            IsClear = $isClear
         }
     }
 
-    $programRoots = @(
-        "${env:ProgramFiles}\Clear MetaTrader 5",
-        "${env:ProgramFiles}\MetaTrader 5 Clear",
-        "${env:ProgramFiles}\MetaTrader 5",
-        "${env:ProgramFiles(x86)}\Clear MetaTrader 5",
-        "${env:ProgramFiles(x86)}\MetaTrader 5 Clear",
-        "${env:ProgramFiles(x86)}\MetaTrader 5"
-    )
-    foreach ($root in $programRoots) {
-        if (-not (Test-Path $root)) { continue }
-        $portable = Join-Path $root "MQL5"
-        if (Test-Path $portable) {
-            $found += [PSCustomObject]@{
-                Path  = $root
-                Label = "Portable: $root"
-                Hint  = "instalacao portatil"
-            }
-        }
-    }
-    return $found
+    # Prefer Clear first when detectable via origin.txt
+    return @($found | Sort-Object @{ Expression = "IsClear"; Descending = $true }, Path)
+}
+
+function Test-IsPortableDataFolder {
+    param([string]$Root)
+    # Portable real: dados e terminal na mesma arvore + marca tipica, ou
+    # usuario confirmou explicitamente. MQL5 sozinho em Program Files NAO basta.
+    $exe = Get-ChildItem $Root -Filter "terminal64.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    $portableIni = Join-Path $Root "portable.ini"
+    return [bool](($null -ne $exe) -and ((Test-Path $portableIni) -or (Test-Path (Join-Path $Root "config"))))
 }
 
 Write-Host ""
@@ -67,22 +84,44 @@ if (-not (Test-Path (Join-Path $SourceMql5 "Indicators\BLACK_SIGNAL_MT5.ex5"))) 
 
 $terminals = @(Get-TerminalCandidates)
 if ($terminals.Count -eq 0) {
-    throw "Nenhuma pasta de dados do MT5 encontrada em %APPDATA%\MetaQuotes\Terminal. Abra o MT5 Clear uma vez e tente de novo."
+    throw "Nenhuma pasta de dados do MT5 em %APPDATA%\MetaQuotes\Terminal. Abra o MT5 Clear uma vez (Arquivo -> Abrir pasta de dados) e tente de novo."
 }
 
-Write-Host "Terminais encontrados:" -ForegroundColor Green
+Write-Host "Pastas de DADOS encontradas (AppData):" -ForegroundColor Green
 for ($i = 0; $i -lt $terminals.Count; $i++) {
     $t = $terminals[$i]
-    Write-Host ("[{0}] {1}" -f ($i + 1), $t.Path)
-    if ($t.Hint) { Write-Host ("     hint: {0}" -f $t.Hint) -ForegroundColor DarkGray }
+    $tag = if ($t.IsClear) { " [Clear?]" } else { "" }
+    Write-Host ("[{0}]{1} {2}" -f ($i + 1), $tag, $t.Path)
+    if ($t.Hint) { Write-Host ("     origin: {0}" -f $t.Hint) -ForegroundColor DarkGray }
 }
 
+Write-Host ""
+Write-Host "Dica: no MT5, use Arquivo -> Abrir pasta de dados e confira o caminho." -ForegroundColor DarkGray
 $choice = Read-Host "Escolha o numero do terminal Clear (ou Enter = 1)"
 if ([string]::IsNullOrWhiteSpace($choice)) { $choice = "1" }
 $idx = [int]$choice - 1
 if ($idx -lt 0 -or $idx -ge $terminals.Count) { throw "Opcao invalida." }
 
 $targetRoot = $terminals[$idx].Path
+
+# Caminho manual opcional (ex.: modo /portable confirmado pelo usuario)
+$manual = Read-Host "Ou cole outro caminho de pasta de DADOS (Enter = usar a escolha acima)"
+if (-not [string]::IsNullOrWhiteSpace($manual)) {
+    $manual = $manual.Trim().Trim('"')
+    if (-not (Test-Path (Join-Path $manual "MQL5"))) {
+        throw "Caminho invalido: precisa conter a pasta MQL5 (pasta de dados do terminal)."
+    }
+    # Se o usuario apontou Program Files, so aceita se parecer portable de verdade
+    $inProgramFiles = $manual -match '(?i)Program Files'
+    if ($inProgramFiles -and -not (Test-IsPortableDataFolder $manual)) {
+        $confirm = Read-Host "Esse caminho parece pasta de INSTALACAO, nao de dados. O terminal roda com /portable? (s/N)"
+        if ($confirm -notmatch '^(s|S|y|Y)') {
+            throw "Abortado. Use a pasta de dados do AppData (Arquivo -> Abrir pasta de dados no MT5)."
+        }
+    }
+    $targetRoot = $manual
+}
+
 $targetMql5 = Join-Path $targetRoot "MQL5"
 
 Write-Host ""

@@ -12,8 +12,10 @@ Indicador compilado `BLACK_SIGNAL_MT5.ex5` + workspace **BLACK SIGNAL** com os a
 
 1. **Feche** o MetaTrader 5 Clear.
 2. Clique duas vezes em `INSTALAR.bat` (ou rode `install_clear_mt5.ps1`).
-3. Escolha a pasta do terminal Clear na lista.
+3. Escolha a pasta de **dados** do terminal Clear (AppData; o script lista `%APPDATA%\MetaQuotes\Terminal\...` e usa `origin.txt` para identificar a Clear).
 4. Abra o MT5 → **Arquivo → Perfis → BLACK SIGNAL**.
+
+O instalador **não** grava em `Program Files` por padrão — essa é a pasta de instalação, não a de dados (exceto modo `/portable` confirmado).
 
 ## Instalação manual
 
