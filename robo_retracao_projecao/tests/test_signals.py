@@ -57,6 +57,45 @@ class TestScan(unittest.TestCase):
         self.assertIsNotNone(snap.impulse)
         self.assertIsNotNone(snap.retracement)
 
+    def test_no_opposing_signals_in_zone(self):
+        # LOW→HIGH com preço no meio da zona: só pullback long, sem short oposto
+        closes = [100 + i * 10 for i in range(25)] + [300, 280, 260, 240, 220, 200]
+        snap = scan_signals(
+            closes,
+            brick_size=10,
+            pivot_left=1,
+            pivot_right=1,
+            require_mva_align=False,
+        )
+        sides = {s.side for s in snap.signals}
+        self.assertLessEqual(len(sides), 1)
+        if snap.signals:
+            self.assertTrue(all(s.color in ("VERDE", "VERMELHO") for s in snap.signals))
+
+    def test_exhausted_reversal_targets_suppressed(self):
+        # Preço já passou do 1º alvo de baixa → não emite short esgotado
+        # Sobe 100→300, depois cai forte abaixo do 61.8% da perna
+        closes = [100 + i * 10 for i in range(21)]  # até 300
+        for px in range(290, 90, -10):
+            closes.append(px)
+        snap = scan_signals(
+            closes,
+            brick_size=10,
+            pivot_left=1,
+            pivot_right=1,
+            require_mva_align=False,
+        )
+        shorts = [
+            s
+            for s in snap.signals
+            if s.side == "short" and s.reason == "pivot_baixa_acionado"
+        ]
+        self.assertEqual(shorts, [])
+        # Qualquer short restante (pullback) ainda tem alvo abaixo do preço
+        for s in snap.signals:
+            if s.side == "short" and "alvo_1" in s.extras:
+                self.assertGreater(s.last_price, float(s.extras["alvo_1"]))
+
 
 if __name__ == "__main__":
     unittest.main()

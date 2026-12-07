@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .colors import BRANCO, VERDE, VERMELHO
 from .mva2 import DualMVASignal
 from .signals import RobotSnapshot
 
@@ -58,7 +59,7 @@ def advise_open_position(
                 "Fib guia a escada até BE e alvos"
             )
             return DeskOrder(
-                color="VERMELHO",
+                color=VERMELHO,
                 action="hold",
                 detail=detail,
                 aligned=True,
@@ -67,7 +68,7 @@ def advise_open_position(
             )
         if mva == DualMVASignal.BULL:
             return DeskOrder(
-                color="BRANCO",
+                color=BRANCO,
                 action="flat_reenter",
                 detail=(
                     "2MVA Renko bull contra o SHORT — BRANCO agora (mesmo no loss), "
@@ -78,7 +79,7 @@ def advise_open_position(
                 recovery=recovery,
             )
         return DeskOrder(
-            color="BRANCO",
+            color=BRANCO,
             action="flat_wait",
             detail="2MVA flat/trança — sem nova ordem; se short aberto, reduz risco",
             aligned=False,
@@ -89,7 +90,7 @@ def advise_open_position(
     # long
     if mva == DualMVASignal.BULL:
         return DeskOrder(
-            color="VERDE",
+            color=VERDE,
             action="hold",
             detail="2MVA Renko bull alinhado ao LONG — manter para recuperar o loss",
             aligned=True,
@@ -98,7 +99,7 @@ def advise_open_position(
         )
     if mva == DualMVASignal.BEAR:
         return DeskOrder(
-            color="BRANCO",
+            color=BRANCO,
             action="flat_reenter",
             detail=(
                 "2MVA Renko bear contra o LONG — BRANCO agora (mesmo no loss), "
@@ -109,7 +110,7 @@ def advise_open_position(
             recovery=recovery,
         )
     return DeskOrder(
-        color="BRANCO",
+        color=BRANCO,
         action="flat_wait",
         detail="2MVA flat/trança — sem nova ordem",
         aligned=False,

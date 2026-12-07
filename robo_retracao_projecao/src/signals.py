@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Sequence
 
+from .colors import VERDE, VERMELHO
 from .fibonacci import FibLevels, compute_projection, compute_retracement
 from .mva2 import DualMVA, DualMVASignal, compute_dual_mva
 from .pivots import Pivot, PivotKind, detect_pivots, last_impulse
@@ -23,6 +24,7 @@ class RobotSignal:
     mva_state: DualMVASignal
     last_price: float
     brick_index: int
+    color: str = VERMELHO  # VERMELHO vende | VERDE compra
     extras: dict = field(default_factory=dict)
 
 
@@ -57,6 +59,9 @@ def scan_signals(
     3. Último impulso A→B → retração 38.2 / 50 / 61.8
     4. Projeta alvos 61.8 / 100 / 127.2 / 161.8
     5. Sinal de pullback na zona 38.2–61.8 alinhado ao 2MVA
+
+    Precedência: pullback na zona bloqueia pivô oposto no mesmo snapshot.
+    Setups de rompimento sem alvo rentável restante são invalidados.
     """
     bricks = build_renko(closes, brick_size)
     if not bricks:
@@ -175,6 +180,49 @@ def _bull_projection_from_broken_low(a: Pivot, b: Pivot) -> FibLevels:
     )
 
 
+def _profitable_targets(
+    *,
+    side: str,
+    last_price: float,
+    levels: dict[str, float],
+) -> dict[str, float] | None:
+    """
+    Mantém só alvos do lado lucrativo do preço atual.
+    Short: alvo < last; long: alvo > last.
+    Invalida o setup se o 1º alvo (0.618) já foi ultrapassado.
+    """
+    first = levels.get("0.618")
+    if first is None:
+        return None
+    if side == "short" and last_price <= first:
+        return None
+    if side == "long" and last_price >= first:
+        return None
+
+    kept: dict[str, float] = {}
+    for key in ("0.618", "1.0", "1.272", "1.618"):
+        if key not in levels:
+            continue
+        px = levels[key]
+        if side == "short" and px < last_price:
+            kept[key] = px
+        elif side == "long" and px > last_price:
+            kept[key] = px
+    if "0.618" not in kept:
+        return None
+    return kept
+
+
+def _target_extras(kept: dict[str, float], **extra: object) -> dict:
+    out: dict = {}
+    mapping = [("0.618", "alvo_1"), ("1.0", "alvo_2"), ("1.618", "alvo_3")]
+    for src, dst in mapping:
+        if src in kept:
+            out[dst] = kept[src]
+    out.update(extra)
+    return out
+
+
 def _signals_from_bull_impulse(
     *,
     a: Pivot,
@@ -190,51 +238,60 @@ def _signals_from_bull_impulse(
 ) -> list[RobotSignal]:
     out: list[RobotSignal] = []
     in_zone = entry_lo <= last_price <= entry_hi
-    aligned = mva_state == DualMVASignal.BULL
-    if in_zone and (aligned or not require_mva_align):
-        out.append(
-            RobotSignal(
-                side="long",
-                reason="pullback_retracao_alta",
-                pivot_a=a,
-                pivot_b=b,
-                retracement=retracement,
-                projection=projection,
-                entry_zone=(entry_lo, entry_hi),
-                mva_state=mva_state,
-                last_price=last_price,
-                brick_index=last_brick.index,
-                extras={
-                    "alvo_1": projection.levels["0.618"],
-                    "alvo_2": projection.levels["1.0"],
-                    "alvo_3": projection.levels["1.618"],
-                },
-            )
-        )
+    aligned_long = mva_state == DualMVASignal.BULL
+    aligned_short = mva_state == DualMVASignal.BEAR
 
-    if last_price < b.price and last_brick.direction < 0:
-        if mva_state == DualMVASignal.BEAR or not require_mva_align:
-            bear_proj = _bear_projection_from_broken_high(a, b)
+    # Precedência: pullback na zona impede pivô oposto no mesmo snapshot
+    if in_zone and (aligned_long or not require_mva_align):
+        kept = _profitable_targets(
+            side="long", last_price=last_price, levels=dict(projection.levels)
+        )
+        if kept is not None:
             out.append(
                 RobotSignal(
-                    side="short",
-                    reason="pivot_baixa_acionado",
+                    side="long",
+                    reason="pullback_retracao_alta",
                     pivot_a=a,
                     pivot_b=b,
                     retracement=retracement,
-                    projection=bear_proj,
+                    projection=projection,
                     entry_zone=(entry_lo, entry_hi),
                     mva_state=mva_state,
                     last_price=last_price,
                     brick_index=last_brick.index,
-                    extras={
-                        "alvo_1": bear_proj.levels["0.618"],
-                        "alvo_2": bear_proj.levels["1.0"],
-                        "alvo_3": bear_proj.levels["1.618"],
-                        "nota": "1º alvo = 61.8% da perna; sombra pode ser pullback nele",
-                    },
+                    color=VERDE,
+                    extras=_target_extras(kept),
                 )
             )
+        return out
+
+    # Rompimento de baixa: só abaixo da zona (não conflita com pullback)
+    if last_price < entry_lo and last_brick.direction < 0:
+        if aligned_short or not require_mva_align:
+            bear_proj = _bear_projection_from_broken_high(a, b)
+            kept = _profitable_targets(
+                side="short", last_price=last_price, levels=dict(bear_proj.levels)
+            )
+            if kept is not None:
+                out.append(
+                    RobotSignal(
+                        side="short",
+                        reason="pivot_baixa_acionado",
+                        pivot_a=a,
+                        pivot_b=b,
+                        retracement=retracement,
+                        projection=bear_proj,
+                        entry_zone=(entry_lo, entry_hi),
+                        mva_state=mva_state,
+                        last_price=last_price,
+                        brick_index=last_brick.index,
+                        color=VERMELHO,
+                        extras=_target_extras(
+                            kept,
+                            nota="1º alvo = 61.8% da perna; sombra pode ser pullback nele",
+                        ),
+                    )
+                )
     return out
 
 
@@ -253,48 +310,53 @@ def _signals_from_bear_impulse(
 ) -> list[RobotSignal]:
     out: list[RobotSignal] = []
     in_zone = entry_lo <= last_price <= entry_hi
-    aligned = mva_state == DualMVASignal.BEAR
-    if in_zone and (aligned or not require_mva_align):
-        out.append(
-            RobotSignal(
-                side="short",
-                reason="pullback_retracao_baixa",
-                pivot_a=a,
-                pivot_b=b,
-                retracement=retracement,
-                projection=projection,
-                entry_zone=(entry_lo, entry_hi),
-                mva_state=mva_state,
-                last_price=last_price,
-                brick_index=last_brick.index,
-                extras={
-                    "alvo_1": projection.levels["0.618"],
-                    "alvo_2": projection.levels["1.0"],
-                    "alvo_3": projection.levels["1.618"],
-                },
-            )
-        )
+    aligned_short = mva_state == DualMVASignal.BEAR
+    aligned_long = mva_state == DualMVASignal.BULL
 
-    if last_price > b.price and last_brick.direction > 0:
-        if mva_state == DualMVASignal.BULL or not require_mva_align:
-            bull_proj = _bull_projection_from_broken_low(a, b)
+    if in_zone and (aligned_short or not require_mva_align):
+        kept = _profitable_targets(
+            side="short", last_price=last_price, levels=dict(projection.levels)
+        )
+        if kept is not None:
             out.append(
                 RobotSignal(
-                    side="long",
-                    reason="pivot_alta_acionado",
+                    side="short",
+                    reason="pullback_retracao_baixa",
                     pivot_a=a,
                     pivot_b=b,
                     retracement=retracement,
-                    projection=bull_proj,
+                    projection=projection,
                     entry_zone=(entry_lo, entry_hi),
                     mva_state=mva_state,
                     last_price=last_price,
                     brick_index=last_brick.index,
-                    extras={
-                        "alvo_1": bull_proj.levels["0.618"],
-                        "alvo_2": bull_proj.levels["1.0"],
-                        "alvo_3": bull_proj.levels["1.618"],
-                    },
+                    color=VERMELHO,
+                    extras=_target_extras(kept),
                 )
             )
+        return out
+
+    if last_price > entry_hi and last_brick.direction > 0:
+        if aligned_long or not require_mva_align:
+            bull_proj = _bull_projection_from_broken_low(a, b)
+            kept = _profitable_targets(
+                side="long", last_price=last_price, levels=dict(bull_proj.levels)
+            )
+            if kept is not None:
+                out.append(
+                    RobotSignal(
+                        side="long",
+                        reason="pivot_alta_acionado",
+                        pivot_a=a,
+                        pivot_b=b,
+                        retracement=retracement,
+                        projection=bull_proj,
+                        entry_zone=(entry_lo, entry_hi),
+                        mva_state=mva_state,
+                        last_price=last_price,
+                        brick_index=last_brick.index,
+                        color=VERDE,
+                        extras=_target_extras(kept),
+                    )
+                )
     return out

@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from src.colors import BRANCO, VERDE, VERMELHO, color_legend  # noqa: E402
 from src.desk import advise_open_position  # noqa: E402
 from src.market import fetch_spot_usd, fetch_yahoo_ohlc  # noqa: E402
 from src.signals import scan_signals  # noqa: E402
@@ -35,16 +36,17 @@ def run(args: argparse.Namespace) -> int:
     closes = [c.close for c in candles]
     spot = None
     try:
-        if args.symbol.upper().startswith("BTC"):
+        # Spot Coinbase é BTC-USD — não misturar com BTC-EUR/BRL
+        if args.symbol.upper().replace("_", "-") == "BTC-USD":
             spot = fetch_spot_usd()
     except Exception:
         spot = None
 
-    last = spot if spot is not None else closes[-1]
-    # Usa o last/spot como última observação para o scan
+    # Acrescenta spot como nova observação (não substitui o último close válido)
     closes_for_scan = list(closes)
     if spot is not None:
-        closes_for_scan[-1] = spot
+        closes_for_scan.append(spot)
+    last = closes_for_scan[-1]
 
     snap = scan_signals(
         closes_for_scan,
@@ -87,9 +89,15 @@ def run(args: argparse.Namespace) -> int:
     if snap.projection:
         report["projection"] = dict(snap.projection.levels)
 
+    report["cores"] = {
+        "VERMELHO": "vende",
+        "VERDE": "compra",
+        "BRANCO": "encerra operação",
+    }
     for s in snap.signals:
         report["signals"].append(
             {
+                "color": s.color,
                 "side": s.side,
                 "reason": s.reason,
                 "entry_zone": list(s.entry_zone),
@@ -144,14 +152,19 @@ def run(args: argparse.Namespace) -> int:
         for k in ("0.618", "1.0", "1.272", "1.618"):
             if k in snap.projection.levels:
                 print(f"  {k:>6}: {_fmt(snap.projection.levels[k])}")
-    # Cores da mesa: vermelho=vende, verde=compra, branco=encerra
-    print("Cores mesa: VERMELHO=vende | VERDE=compra | BRANCO=encerra")
+    print(f"ACOMPANHAMENTO CORES: {color_legend()}")
     if desk is not None:
         print("--- Ordem Nébula (2MVA Renko manda) ---")
         print(f"  Posição aberta: {args.side.upper()}  BE={args.be}")
         if desk.pnl_points is not None:
             print(f"  PnL pts (approx): {_fmt(desk.pnl_points)}")
         print(f"  COR={desk.color}  action={desk.action}")
+        if desk.color == BRANCO:
+            print("  → ENCERRAR operação agora")
+        elif desk.color == VERMELHO:
+            print("  → VENDER / manter short")
+        elif desk.color == VERDE:
+            print("  → COMPRAR / manter long")
         print(f"  {desk.detail}")
         if desk.recovery:
             print("  Escada para recuperar o loss:")
@@ -166,20 +179,20 @@ def run(args: argparse.Namespace) -> int:
                     f"  pnl≈{_fmt(step.pnl_if_hit)}{mark}"
                 )
     if not snap.signals:
-        print("Sinais: nenhum (fora da zona ou 2MVA desalinhado) → BRANCO (sem nova entrada)")
+        print(f"Sinais: nenhum → {BRANCO} (sem nova entrada / só gerencia aberto)")
     else:
         print("Sinais:")
         for s in snap.signals:
-            cor = "VERDE" if s.side == "long" else "VERMELHO"
+            acao = "vende" if s.color == VERMELHO else "compra"
             print(
-                f"  [{cor}/{s.side.upper()}] {s.reason}  "
+                f"  [{s.color}={acao}/{s.side.upper()}] {s.reason}  "
                 f"zona={_fmt(s.entry_zone[0])}–{_fmt(s.entry_zone[1])}  "
                 f"mva={s.mva_state.value}"
             )
             for key in ("alvo_1", "alvo_2", "alvo_3"):
                 if key in s.extras:
                     print(f"    {key}: {_fmt(float(s.extras[key]))}")
-            print("    saída/encerra → BRANCO quando alvo batido, stop Renko ou 2MVA contra")
+            print(f"    encerra → {BRANCO} (alvo, stop Renko ou 2MVA contra)")
     return 0
 
 
