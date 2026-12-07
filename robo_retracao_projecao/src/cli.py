@@ -110,6 +110,14 @@ def run(args: argparse.Namespace) -> int:
             "detail": desk.detail,
             "aligned": desk.aligned,
             "pnl_points": desk.pnl_points,
+            "recovery": [
+                {
+                    "label": s.label,
+                    "price": s.price,
+                    "pnl_if_hit": s.pnl_if_hit,
+                }
+                for s in desk.recovery
+            ],
         }
 
     if args.json:
@@ -145,6 +153,18 @@ def run(args: argparse.Namespace) -> int:
             print(f"  PnL pts (approx): {_fmt(desk.pnl_points)}")
         print(f"  COR={desk.color}  action={desk.action}")
         print(f"  {desk.detail}")
+        if desk.recovery:
+            print("  Escada para recuperar o loss:")
+            for step in desk.recovery:
+                mark = ""
+                if args.be is not None and abs(step.price - args.be) < 1e-6:
+                    mark = " ← zerar"
+                elif step.pnl_if_hit > 0:
+                    mark = " ← lucro"
+                print(
+                    f"    {step.label:<28} {_fmt(step.price)}"
+                    f"  pnl≈{_fmt(step.pnl_if_hit)}{mark}"
+                )
     if not snap.signals:
         print("Sinais: nenhum (fora da zona ou 2MVA desalinhado) → BRANCO (sem nova entrada)")
     else:
